@@ -22,7 +22,7 @@ if (window.__dewly) return window.__dewly;
 window.__dewly = {};
 const REDUCED = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const PRODUCTS = opts.products, BASE = opts.base || "/";
-const src = (p) => BASE + p;            // a file in public/
+const src = (p) => (p.startsWith("/") ? p : BASE + p); // a file in public/, or an absolute path
 const NP = PRODUCTS.length, COPIES = 2, N = NP * COPIES;
 // the carton print uses the page's own font, so wait for it
 const FACE = opts.font || "system-ui, sans-serif";
@@ -32,6 +32,8 @@ await Promise.allSettled([400, 500, 600].map((w) => document.fonts.load(`${w} 60
 /* ---------- the ingredient pictures (a missing one falls back to a plain mark) ---------- */
 const loadImg = (src) => new Promise((res) => { const i = new Image(); i.crossOrigin = "anonymous"; i.onload = () => res(i); i.onerror = () => res(null); i.src = src; });
 const PICS = await Promise.all(PRODUCTS.map((p) => loadImg(src(p.img))));
+// the front-face packaging artwork, when a product has one
+const ART = await Promise.all(PRODUCTS.map((p) => (p.art ? loadImg(src(p.art)) : Promise.resolve(null))));
 
 /* ---------- renderer: one fixed canvas for the whole page ---------- */
 const canvas = $("#gl");
@@ -75,7 +77,7 @@ nameSize(PRODUCTS);
 // BoxGeometry faces: +x (right side), -x (left side), +y (top), -y (bottom), +z (front), -z (back)
 const MATS = PRODUCTS.map((p, i) => {
   const top = boardMat(tex(drawTop(p)));
-  return [boardMat(tex(drawSide(p, false))), boardMat(tex(drawSide(p, true))), top, top, boardMat(tex(drawFront(p, PICS[i]))), boardMat(tex(drawBack(p)))];
+  return [boardMat(tex(drawSide(p, false))), boardMat(tex(drawSide(p, true))), top, top, boardMat(tex(drawFront(p, PICS[i], ART[i]))), boardMat(tex(drawBack(p)))];
 });
 const BOX = new THREE.BoxGeometry(CW, CH, CD);
 // the carousel cartons can open: the top face is left off, an inner box gives the walls, and a hinged flap closes it
@@ -96,6 +98,22 @@ function makeOpenable(c) {
   c.box.material = OPEN[c.pi].body; c.lift.add(c.inner, c.hinge, c.pic);
   c.flap.userData.j = c.inner.userData.j = c.j;
   c.open = 0; c.rise = 0;
+}
+// the lid opens and the product rises out: shared by the hero carousel and the shelf
+function openCarton(c, dt, want, t) {
+  if (want) { c.open = Math.min(1, c.open + dt / 0.75); if (c.open > 0.45) c.rise = Math.min(1, c.rise + dt / 1.1); }
+  else { c.rise = Math.max(0, c.rise - dt / 0.35); if (c.rise < 0.3) c.open = Math.max(0, c.open - dt / 0.45); }
+  if (REDUCED) { c.open = want ? 1 : 0; c.rise = want ? 1 : 0; }
+  const o = ease(c.open), r = 1 - Math.pow(1 - c.rise, 3);
+  c.hinge.rotation.x = -o * 2.85;
+  c.pic.visible = c.rise > 0.001;
+  if (c.pic.visible) {
+    c.pic.position.set(Math.sin(t * 0.7) * 0.25 * r, CH / 2 + mix(-3.4, 2.2, r) + Math.sin(t * 1.3) * 0.22 * r, 0.1);
+    c.pic.scale.setScalar(mix(2.8, 5.8, r));
+    c.pic.rotation.set(-o * 0.2, -c.lift.rotation.y, Math.sin(t * 0.6 + c.pi) * 0.06 * r);
+    c.pic.material.opacity = clamp(c.rise * 4);
+  }
+  return o;
 }
 const shadowTex = (() => {
   const c = document.createElement("canvas"); c.width = c.height = 256; const x = c.getContext("2d");
@@ -121,9 +139,9 @@ const setProduct = (c, pi) => { c.pi = pi; c.box.material = c.hinge ? OPEN[pi].b
 const rail = new THREE.Group(); scene.add(rail);
 const ring = Array.from({ length: N }, (_, j) => { const c = makeCarton(j % NP, rail); c.j = j; c.box.userData.j = j; makeOpenable(c); return c; });
 // the one that leaves the carousel, turns over, and lands on the shelf
-const flyer = makeCarton(0); flyer.pivot.visible = false;
+const flyer = makeCarton(0); flyer.pivot.visible = false; makeOpenable(flyer);
 // one per shelf card
-const shelfC = PRODUCTS.map((_, i) => { const c = makeCarton(i); c.pivot.visible = false; c.hop = 1; c.lt = 0; return c; });
+const shelfC = PRODUCTS.map((_, i) => { const c = makeCarton(i); c.pivot.visible = false; c.hop = 1; c.lt = 0; c.solo = 0; makeOpenable(c); return c; });
 // the three routine slots
 const setC = [0, 1, 2].map(() => { const c = makeCarton(0); c.pivot.visible = false; c.sh.visible = false; c.t = 1; c.out = 1; c.from = null; c.on = false; return c; });
 
@@ -412,19 +430,8 @@ function frame(now) {
   const still = Math.abs(target - pos) < 0.08 && Math.abs(vel) < 0.3 && !down && a < 0.001;
   for (const c of ring) {
     const on = c === centre && still;
-    if (on) { c.open = Math.min(1, c.open + dt / 0.75); if (c.open > 0.45) c.rise = Math.min(1, c.rise + dt / 1.1); }
-    else { c.rise = Math.max(0, c.rise - dt / 0.35); if (c.rise < 0.3) c.open = Math.max(0, c.open - dt / 0.45); }
-    if (REDUCED) { c.open = on ? 1 : 0; c.rise = on ? 1 : 0; }
-    const o = ease(c.open), r = 1 - Math.pow(1 - c.rise, 3);
-    c.hinge.rotation.x = -o * 2.85;
+    const o = openCarton(c, dt, on, t);
     c.lift.rotation.x += o * 0.2;                    // tip it toward us so the open top shows
-    c.pic.visible = c.rise > 0.001;
-    if (c.pic.visible) {
-      c.pic.position.set(Math.sin(t * 0.7) * 0.25 * r, CH / 2 + mix(-3.4, 2.2, r) + Math.sin(t * 1.3) * 0.22 * r, 0.1);
-      c.pic.scale.setScalar(mix(2.8, 5.8, r));
-      c.pic.rotation.set(-o * 0.2, -c.lift.rotation.y, Math.sin(t * 0.6 + c.j) * 0.06 * r);   // faces the camera
-      c.pic.material.opacity = clamp(c.rise * 4);
-    }
   }
 
   // the flyer takes the centre carton's place as soon as the page scrolls on
@@ -443,12 +450,19 @@ function frame(now) {
     flyer.lift.rotation.set(mix(0, 0.08, a) * (1 - b), mix(centre.lift.rotation.y, 0, a) + turn + Math.sin(t * 0.6) * 0.08 * a * (1 - b), mix(centre.lift.rotation.z, -0.04, a) * (1 - b));
     flyer.lift.position.y = Math.sin(t * 1.1) * 0.3 * (1 - b);
     flyer.sh.material.opacity = 0.3 * (1 - a) + 0.18 * b;
-  }
+    const fo = openCarton(flyer, dt, onScreen(sr) && b > 0.92, t);
+    flyer.lift.rotation.x += fo * 0.12;
+    flyer.solo = clamp((flyer.solo || 0) + ((onScreen(sr) && b > 0.92 && flyer.rise >= 0.999 ? 1 : -1) * dt) / 0.45);
+    const fsolo = ease(flyer.solo);
+    flyer.pic.position.y = mix(flyer.pic.position.y, 0, fsolo);
+    flyer.pic.scale.multiplyScalar(1 + fsolo * 0.4);
+    flyer.box.visible = flyer.inner.visible = flyer.hinge.visible = fsolo < 0.5;
+  } else { flyer.open = flyer.rise = flyer.solo = 0; flyer.pic.visible = false; flyer.box.visible = flyer.inner.visible = flyer.hinge.visible = true; }
 
   // the shelf: the others rise into their cards
   const shelfOn = onScreen(sr);
   shelfC.forEach((c, i) => {
-    if (i === current || !shelfOn) { c.pivot.visible = false; return; }
+    if (i === current || !shelfOn) { c.pivot.visible = false; c.open = c.rise = c.solo = 0; c.pic.visible = false; c.box.visible = c.inner.visible = c.hinge.visible = true; return; }
     const kk = ease(clamp(b * 1.6 - 0.2 - Math.abs(i - current) * 0.1));
     c.pivot.visible = kk > 0.001; if (!c.pivot.visible) return;
     const p = pose(cardAnchors[i]);
@@ -459,6 +473,15 @@ function frame(now) {
     c.pivot.scale.setScalar(p.s);
     c.lift.position.y = c.hover * 0.8 + hop;
     c.lift.rotation.set(0.05, Math.sin(t * 0.6 + i * 1.7) * 0.2 + c.hover * 0.5 + (c.hop < 1 ? ease(c.hop) * TAU : 0), (1 - kk) * (i < current ? 0.4 : -0.4));
+    // once it has settled in its card, the lid opens and the product rises out
+    const o = openCarton(c, dt, kk > 0.92, t);
+    c.lift.rotation.x += o * 0.12;
+    // then the carton steps aside and the product image stays, centred in the card
+    c.solo = clamp(c.solo + ((kk > 0.92 && c.rise >= 0.999 ? 1 : -1) * dt) / 0.45);
+    const solo = ease(c.solo);
+    c.pic.position.y = mix(c.pic.position.y, 0, solo);
+    c.pic.scale.multiplyScalar(1 + solo * 0.4);
+    c.box.visible = c.inner.visible = c.hinge.visible = solo < 0.5;
   });
 
   // the routine set

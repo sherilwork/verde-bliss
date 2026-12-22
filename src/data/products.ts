@@ -5,7 +5,7 @@
  */
 export type Product = {
   id: string; price: number; line: string; name: string; full: string; kind: string;
-  size: string; active: string; bg: string; board: string; ink: string; img: string;
+  size: string; active: string; bg: string; board: string; ink: string; img: string; art?: string;
 };
 
 export const PRODUCTS: Product[] = [
@@ -16,7 +16,7 @@ export const PRODUCTS: Product[] = [
   { id: "retn", price: 38, line: "Smooths lines while you sleep.", name: "Retinol", full: "Retinol Night", kind: "Night oil", size: "30 ml · 1 fl oz", active: "0.3% retinol + lavender",
     bg: "#dcd4ee", board: "#9f8fd4", ink: "#1b1433", img: "img/retn.png" },
   { id: "niac", price: 26, line: "Calms redness and tightens pores.", name: "Niacinamide", full: "Niacinamide Calm", kind: "Serum", size: "30 ml · 1 fl oz", active: "10% niacinamide + green tea",
-    bg: "#dbe4d0", board: "#9db58a", ink: "#17220f", img: "img/niac.png" },
+    bg: "#dbe4d0", board: "#f0e9da", ink: "#1d3a25", img: "/img/own/verde-bottle.png", art: "/img/own/verde-niac.png" },
   { id: "rose", price: 32, line: "Rebuilds a stressed skin barrier.", name: "Rose Barrier", full: "Rose Barrier Cream", kind: "Cream", size: "50 ml · 1.7 fl oz", active: "Shea butter + rose oil",
     bg: "#f1d5d4", board: "#e6a2a5", ink: "#33140f", img: "img/rose.png" },
 ];

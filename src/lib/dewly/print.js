@@ -30,6 +30,11 @@ function fitLines(ctx, lines, maxW, weight, size, stretch) {
   while (Math.max(...lines.map((l) => ctx.measureText(l).width)) > maxW && s > 10) { s -= 2; font(ctx, weight, s, stretch); }
   return s;
 }
+// fill a box with an image, cropping the overflow (keeps its proportions)
+function cover(ctx, im, W, H) {
+  const k = Math.max(W / im.width, H / im.height), w = im.width * k, h = im.height * k;
+  ctx.drawImage(im, (W - w) / 2, (H - h) / 2, w, h);
+}
 
 let NAME_SIZE = 0;
 export function nameSize(products) {
@@ -38,8 +43,9 @@ export function nameSize(products) {
   NAME_SIZE = fitLines(x, lines, maxW, 600, 116);
   return NAME_SIZE;
 }
-export function drawFront(p, pic) {
+export function drawFront(p, pic, art) {
   const c = mk(CW, CH), x = c.getContext("2d"), W = c.width, H = c.height;
+  if (art) { cover(x, art, W, H); return c; }
   board(x, W, H, p.board);
   x.fillStyle = p.ink; x.textAlign = "left"; x.textBaseline = "alphabetic";
   // wordmark
